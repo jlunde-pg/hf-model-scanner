@@ -1,0 +1,11 @@
+# Cisco aidcli binary: never commit (605MB, vendor-licensed)
+worker/aidcli
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+terraform/launcher.zip
+# Python
+__pycache__/
+*.pyc
