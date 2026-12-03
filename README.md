@@ -28,27 +28,39 @@ Order of work: **B1 (ServiceNow user) -> Part A (AWS) -> B2-B5 (rest of ServiceN
 ## Part A: AWS
 
 Prerequisites: AWS CLI logged in to the account you want to use, Docker, Terraform >= 1.5
-(`brew tap hashicorp/tap && brew install hashicorp/tap/terraform`).
+(`brew tap hashicorp/tap && brew install hashicorp/tap/terraform` on a Mac). Commands work in bash and zsh.
 
 ```bash
 export AWS_REGION=us-east-1
 aws sts get-caller-identity    # confirm this is the right account
 ```
 
+> **Running from AWS CloudShell?** A1, A2 and A4 work there. CloudShell's region is whatever the console is set
+> to, so check `echo $AWS_REGION` matches the region you deploy to. Terraform is not preinstalled; install it first.
+> For A3, building on a machine that already has Docker and the aidcli tarball is usually easier: CloudShell's
+> home directory is small (about 1GB persistent), and the build needs the 605MB binary plus a ~1GB image.
+
 ### A1. Create the four secrets in SSM (values never touch Terraform state)
 
+The values live only in SSM Parameter Store. You type them at a hidden prompt; nothing is written to disk.
+
 ```bash
-read -rs "KEY?Cisco AI Defense API key: "; echo
+printf "Cisco AI Defense API key: "; read -rs KEY; echo
 aws ssm put-parameter --name /hf-scanner/ai-defense-api-key --type SecureString --value "$KEY" --overwrite >/dev/null; unset KEY
 
 aws ssm put-parameter --name /hf-scanner/snow-user --type SecureString --value "hf_scanner_svc" --overwrite >/dev/null
 
-read -rs "PW?Password for the ServiceNow user hf_scanner_svc: "; echo
+printf "Password for the ServiceNow user hf_scanner_svc: "; read -rs PW; echo
 aws ssm put-parameter --name /hf-scanner/snow-password --type SecureString --value "$PW" --overwrite >/dev/null; unset PW
 
-TOKEN=$(openssl rand -hex 32)
-aws ssm put-parameter --name /hf-scanner/launcher-token --type SecureString --value "$TOKEN" --overwrite >/dev/null
-echo -n "$TOKEN" | pbcopy; unset TOKEN     # token is now on your clipboard for step B3
+aws ssm put-parameter --name /hf-scanner/launcher-token --type SecureString --value "$(openssl rand -hex 32)" --overwrite >/dev/null
+```
+
+You'll paste the launcher token into ServiceNow in step B3. Display it only when you're ready, then clear the screen
+(or copy it from the console: Systems Manager > Parameter Store > `/hf-scanner/launcher-token` > Show decrypted value):
+
+```bash
+aws ssm get-parameter --name /hf-scanner/launcher-token --with-decryption --query Parameter.Value --output text
 ```
 
 (Do part B1 first if you haven't created the ServiceNow user yet; you need its password here.)
@@ -114,7 +126,7 @@ controls** and set the user role to `u_hf_scanner`. Add columns:
 | Name | Type | Value |
 |---|---|---|
 | `hf_scanner.launcher_url` | string | output of `terraform output -raw launcher_url` |
-| `hf_scanner.launcher_token` | **password2** | paste the clipboard from A1 |
+| `hf_scanner.launcher_token` | **password2** | the launcher token from A1 (`aws ssm get-parameter ... launcher-token`) |
 
 ### B4. Business Rule
 **System Definition > Business Rules > New**: Table `u_hf_model_scan`, When **async**, Insert checked,
