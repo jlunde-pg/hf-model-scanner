@@ -4,7 +4,7 @@ output "ecr_repository_url" {
 
 output "launcher_url" {
   description = "Put this in the ServiceNow property hf_scanner.launcher_url"
-  value       = aws_lambda_function_url.launcher.function_url
+  value       = "${aws_apigatewayv2_api.launcher.api_endpoint}/scan"
 }
 
 output "ecs_cluster" {

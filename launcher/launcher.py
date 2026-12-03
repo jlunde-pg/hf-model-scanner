@@ -1,4 +1,4 @@
-"""Lambda behind a Function URL. ServiceNow POSTs a scan request; this starts one Fargate task.
+"""Lambda behind an API Gateway HTTP API (payload format 2.0). ServiceNow POSTs a scan request; this starts one Fargate task.
 
 Auth: shared bearer token kept in SSM Parameter Store (SecureString).
 """

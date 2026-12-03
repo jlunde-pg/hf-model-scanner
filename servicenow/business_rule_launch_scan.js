@@ -3,7 +3,7 @@
 // Calls the AWS launcher Lambda, which starts one Fargate scan task.
 //
 // System properties required (System Properties > All, or sys_properties.list):
-//   hf_scanner.launcher_url    String     the Function URL from `terraform output launcher_url`
+//   hf_scanner.launcher_url    String     the API Gateway URL from `terraform output launcher_url` (ends in /scan)
 //   hf_scanner.launcher_token  Password2  the shared bearer token
 
 (function executeRule(current, previous /*null when async*/) {

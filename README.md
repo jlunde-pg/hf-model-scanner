@@ -4,7 +4,7 @@ ServiceNow request -> AWS Fargate task runs Cisco `aidcli model-scan` -> verdict
 
 ```
 Flow creates u_hf_model_scan (state=queued)
-  -> async Business Rule POSTs to Lambda Function URL (bearer token)
+  -> async Business Rule POSTs to API Gateway /scan -> launcher Lambda (bearer token)
   -> Lambda starts ONE Fargate task (REPO_ID, SCAN_RECORD_ID)
   -> task: size check -> aidcli model-scan -> gating.py -> PATCH ServiceNow record
   -> Flow's Wait For Condition sees state: clean | review | blocked | error
@@ -74,7 +74,7 @@ terraform apply -var 'snow_instance_url=https://<your-instance>.service-now.com'
 ```
 
 Review the plan before typing `yes`. It creates an ECR repo, ECS cluster, task definition, two log groups,
-a security group (no inbound), IAM roles, the launcher Lambda and its Function URL. Nothing here costs
+a security group (no inbound), IAM roles, the launcher Lambda and an API Gateway HTTP API in front of it. Nothing here costs
 anything while idle.
 
 ### A3. Build and push the scanner image
@@ -182,7 +182,8 @@ Then run the real thing through the catalog and confirm the flow waits and moves
 |---|---|
 | `u_state` stays `queued`, `u_task_arn` empty | Business Rule didn't fire or failed. System Logs > Errors; confirm both properties. |
 | `error`: "Launcher returned HTTP 401" | token mismatch between SSM and the ServiceNow property |
-| `error`: "HTTP 403" from the launcher | repo author not in `allowed_authors`, or Function URL permissions missing |
+| `error`: "HTTP 403" from the launcher | repo author not in `allowed_authors` |
+| HTTP 429 from the launcher | API Gateway throttle (1 request/s, burst 5); raise it in `aws_apigatewayv2_stage` if needed |
 | `running` forever | `aws logs tail /ecs/hf-scanner`; `aws ecs list-tasks --cluster hf-scanner --desired-status STOPPED` |
 | Task stops instantly, no log | image missing in ECR (A3) or an SSM parameter name is wrong |
 | ServiceNow callback fails (log: "callback failed") | user/password in SSM, user role, ACLs on the table |
@@ -202,7 +203,9 @@ interrupted task leaves the record stuck in `running`.
   seen at request time. Fine for gating; before adding the JFrog publish step, switch to `scan_mode = "files"`
   so the files you publish are the exact files that were scanned.
 - ClamAV is off in aidcli unless installed in the image.
-- The Function URL is public and protected only by the bearer token plus the author allow list. Fine for a dev
+- The launcher uses API Gateway rather than a Lambda Function URL, because many AWS organizations block Function
+  URLs with a service control policy. The endpoint is public and protected only by the bearer token, the author
+  allow list and a rate limit. Fine for a dev
   instance; for production put it behind API Gateway/WAF or call it through a MID Server.
 - To exercise the `blocked` path, add your own HF username to `allowed_authors` and scan a repo containing the
   harmless test pickle from the investigation notes. Never load that file.

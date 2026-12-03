@@ -263,24 +263,41 @@ resource "aws_lambda_function" "launcher" {
   depends_on = [aws_cloudwatch_log_group.launcher, aws_iam_role_policy.launcher]
 }
 
-resource "aws_lambda_function_url" "launcher" {
-  function_name      = aws_lambda_function.launcher.function_name
-  authorization_type = "NONE" # the Lambda checks the bearer token itself
+# ---------- API Gateway HTTP API (Lambda Function URLs are often blocked by org SCPs) ----------
+resource "aws_apigatewayv2_api" "launcher" {
+  name          = "${var.name_prefix}-launcher"
+  protocol_type = "HTTP"
 }
 
-# Public function URLs need both invoke permissions (accounts created since late 2025 enforce this).
-resource "aws_lambda_permission" "url_invoke" {
-  statement_id           = "AllowPublicFunctionUrl"
-  action                 = "lambda:InvokeFunctionUrl"
-  function_name          = aws_lambda_function.launcher.function_name
-  principal              = "*"
-  function_url_auth_type = "NONE"
+resource "aws_apigatewayv2_integration" "launcher" {
+  api_id                 = aws_apigatewayv2_api.launcher.id
+  integration_type       = "AWS_PROXY"
+  integration_uri        = aws_lambda_function.launcher.invoke_arn
+  payload_format_version = "2.0" # same event shape as a Function URL; launcher.py is unchanged
 }
 
-resource "aws_lambda_permission" "url_invoke_function" {
-  statement_id             = "AllowPublicFunctionUrlInvoke"
-  action                   = "lambda:InvokeFunction"
-  function_name            = aws_lambda_function.launcher.function_name
-  principal                = "*"
-  invoked_via_function_url = true
+resource "aws_apigatewayv2_route" "scan" {
+  api_id    = aws_apigatewayv2_api.launcher.id
+  route_key = "POST /scan" # the Lambda checks the bearer token itself
+  target    = "integrations/${aws_apigatewayv2_integration.launcher.id}"
+}
+
+resource "aws_apigatewayv2_stage" "default" {
+  api_id      = aws_apigatewayv2_api.launcher.id
+  name        = "$default"
+  auto_deploy = true
+
+  # Caps how fast anyone (including a leaked token) can start scan tasks.
+  default_route_settings {
+    throttling_burst_limit = 5
+    throttling_rate_limit  = 1
+  }
+}
+
+resource "aws_lambda_permission" "apigw_invoke" {
+  statement_id  = "AllowApiGatewayInvoke"
+  action        = "lambda:InvokeFunction"
+  function_name = aws_lambda_function.launcher.function_name
+  principal     = "apigateway.amazonaws.com"
+  source_arn    = "${aws_apigatewayv2_api.launcher.execution_arn}/*/POST/scan"
 }
